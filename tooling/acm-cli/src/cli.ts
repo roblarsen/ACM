@@ -11,7 +11,7 @@ const program = new Command();
 program
   .name('acm-cli')
   .description('Validator and governance auditor for Assumptions & Constraints Manifest (ACM v1.2)')
-  .version('1.2.0');
+  .version('1.3.0');
 
 program
   .command('validate')
