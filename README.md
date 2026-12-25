@@ -123,7 +123,7 @@ tags:
 │   ├── PULL_REQUEST_TEMPLATE.md # Drop-in PR template with signed sign-off checklist
 │   └── CURSORRULES.md         # Drop-in rules for Cursor, Copilot, and Claude agents
 ├── tooling/
-│   └── acm-cli/               # TypeScript CLI linter and parser (v1.2.0)
+│   └── acm-cli/               # TypeScript CLI linter, parser and interactive wizard (v1.3.0)
 └── examples/                  # Real-world multi-language reference implementations
     ├── 01-distributed-saga-checkout/
     ├── 02-auth-token-revocation/
