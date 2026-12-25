@@ -4,6 +4,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import fs from 'node:fs';
 import { extractACMBlock, parseAndValidateACM } from './parser.js';
+import { confirm, runWizard } from './wizard.js';
 
 const program = new Command();
 
@@ -18,7 +19,8 @@ program
   .option('-f, --file <path>', 'Path to markdown file or .acm.md')
   .option('--pr-body <content>', 'Direct string content of a PR body')
   .option('--fallback-file <path>', 'Fallback file path (e.g., .acm.md) if PR body lacks an ACM block')
-  .action((options) => {
+  .option('--interactive', 'Offer the interactive wizard when no ACM block is found (TTY only)')
+  .action(async (options) => {
     let rawContent = '';
     let sourceLabel = '';
 
@@ -52,7 +54,30 @@ program
       process.exit(1);
     }
 
-    const { content: acmBlock, error: extractionError } = extractACMBlock(rawContent);
+    let { content: acmBlock, error: extractionError } = extractACMBlock(rawContent);
+
+    // Only a genuinely missing block triggers the wizard; malformed/duplicate delimiters never do.
+    if (
+      options.interactive &&
+      process.stdin.isTTY &&
+      !acmBlock &&
+      extractionError?.startsWith('Missing ACM block')
+    ) {
+      const accepted = await confirm('No ACM block found. Launch the interactive wizard to create .acm.md now?', true);
+      if (accepted) {
+        const { markdown, validation } = await runWizard();
+        if (!validation.isValid) {
+          console.error(chalk.red('Generated manifest failed validation:'));
+          validation.errors.forEach((e) => console.error(chalk.red(`  • ${e}`)));
+          process.exit(1);
+        }
+        fs.writeFileSync('.acm.md', markdown, 'utf-8');
+        console.log(chalk.green('Wrote .acm.md. Remember to run: git add .acm.md'));
+        rawContent = markdown;
+        sourceLabel = 'file (.acm.md)';
+        ({ content: acmBlock, error: extractionError } = extractACMBlock(rawContent));
+      }
+    }
 
     if (extractionError || !acmBlock) {
       console.error(chalk.red(`✖ Delimiter Error in ${sourceLabel}: ${extractionError || 'No valid ACM block found.'}`));
@@ -101,4 +126,42 @@ program
     }
   });
 
-program.parse(process.argv);
+program
+  .command('init')
+  .description('Interactively create a valid ACM manifest (.acm.md)')
+  .option('-o, --output <path>', 'Target file path for the manifest', '.acm.md')
+  .option('--force', 'Overwrite an existing output file without prompting')
+  .option('--stdout', 'Print the generated ACM block to stdout instead of writing a file')
+  .option('--version-tag <ver>', 'Value for acm_version', '1.2')
+  .action(async (options) => {
+    if (!process.stdin.isTTY) {
+      console.error(chalk.red('acm-cli init requires an interactive terminal. Run `npx @roblarsen/acm-cli init` locally.'));
+      process.exit(1);
+    }
+
+    if (!options.stdout && !options.force && fs.existsSync(options.output)) {
+      if (!(await confirm(`${options.output} already exists. Overwrite?`, false))) {
+        console.error(chalk.yellow('Aborted; existing file left untouched.'));
+        process.exit(1);
+      }
+    }
+
+    const { markdown, validation } = await runWizard({ version: options.versionTag });
+    if (!validation.isValid) {
+      console.error(chalk.red('Generated manifest failed validation:'));
+      validation.errors.forEach((e) => console.error(chalk.red(`  • ${e}`)));
+      process.exit(1);
+    }
+
+    if (options.stdout) {
+      process.stdout.write(markdown);
+      return;
+    }
+
+    fs.writeFileSync(options.output, markdown, 'utf-8');
+    console.log(chalk.green(`\nWrote ${options.output} (risk: ${validation.frontmatter?.risk_level}).`));
+    validation.warnings.forEach((w) => console.log(chalk.yellow(`  ⚠ ${w}`)));
+    console.log(`If this is a pre-commit flow, run: git add ${options.output}`);
+  });
+
+program.parseAsync(process.argv);
